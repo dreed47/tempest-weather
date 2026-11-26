@@ -73,7 +73,12 @@ BarWidget {
   // than the popup and makes a sound on lightning / precip-start, reading its
   // own config from shell.json. Referenced here only so the pill can show a
   // bolt while a lightning alert is live.
-  readonly property var alertService: bar && bar.shell ? bar.shell.serviceFor("io.github.dreed47.tempest-weather") : null
+  readonly property var alertService: {
+    var sh = bar && bar.shell ? bar.shell : null
+    if (!sh || !sh.serviceFor) return null
+    var _rev = sh.services
+    return sh.serviceFor("io.github.dreed47.tempest-weather")
+  }
 
   onBarChanged: injectPanel()
   onSettingsChanged: injectPanel()

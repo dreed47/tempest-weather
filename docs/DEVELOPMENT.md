@@ -166,6 +166,13 @@ refetch kicks off. The ALERTS section rows write `alertLightning`,
   or the `alertRadarSite` override. `source` is `""` unless expanded, and a
   150 s `Timer` (runs only while expanded + `opened`) bumps `radarNonce` in the
   URL to force a refetch. Tap → `omarchy-launch-browser` the per-station page.
+  **Never point `AnimatedImage` at the remote URL.** That crashed the whole
+  shell (stack overflow inside Qt's `QMovie`) on opening the radar section.
+  `radarProc` downloads the GIF with `/usr/bin/curl` into
+  `$XDG_RUNTIME_DIR/tempest-weather/radar-<nonce>.gif` (via `.part` + `mv`,
+  GIF header checked, 8 MiB cap, https only, no redirects), and
+  `AnimatedImage` only ever loads that complete local file. Each refresh uses a
+  new file name, so a file `QMovie` may still be reading is never rewritten.
 - `AlertService.nwsAlerts` (array of `properties` objects, severity-sorted) is
   read by `Panel.qml` for the popup banner: event + `headline`, a "full text"
   toggle (`nwsExpanded`) showing `Model.nwsSummary` (description + instruction),

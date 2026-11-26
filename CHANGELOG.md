@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.4
+
+- Fix: opening the radar section could crash the whole Omarchy shell (stack
+  overflow inside Qt's `QMovie`, which plays `AnimatedImage` GIFs). The radar
+  loop is now downloaded to a private runtime file first, and `AnimatedImage`
+  only ever loads a complete local GIF.
+- Fix: the radar row never appeared. The alert service only scanned the
+  `left`/`center`/`right` bar sections and missed a widget placed in
+  `centerEnd`, and the popup and bar widget did not re-resolve the alert
+  service after it registered.
+
 ## 0.5.3
 
 - `CLAUDE.md` moved to `docs/DEVELOPMENT.md`. Flagged in marketplace review

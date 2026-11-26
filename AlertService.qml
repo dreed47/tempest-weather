@@ -43,7 +43,10 @@ Item {
       : (shell && shell.barConfig ? shell.barConfig : null)
     try {
       if (bar && bar.layout) {
-        var secs = ["left", "center", "right"]
+        // Must match every bar section. The widget sits in centerEnd; the
+        // original left/center/right scan missed it, so this service never
+        // saw alertNws and the popup's radar row stayed hidden.
+        var secs = ["left", "centerBegin", "center", "centerEnd", "right", "tray"]
         for (var s = 0; s < secs.length; s++) {
           var arr = bar.layout[secs[s]] || []
           for (var i = 0; i < arr.length; i++)

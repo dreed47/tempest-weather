@@ -32,8 +32,15 @@ Panel {
 
   // The headless alert service (AlertService.qml). Read-only here — the popup
   // shows a summary of any active NWS alert it is tracking.
-  readonly property var alertSvc: root.bar && root.bar.shell
-    ? root.bar.shell.serviceFor("io.github.dreed47.tempest-weather") : null
+  readonly property var alertSvc: {
+    var sh = root.bar && root.bar.shell ? root.bar.shell : null
+    if (!sh || !sh.serviceFor) return null
+    // `services` is replaced when a service registers. A bare serviceFor()
+    // call does not subscribe to that, so the popup would keep a null
+    // service and never show the radar row.
+    var _rev = sh.services
+    return sh.serviceFor("io.github.dreed47.tempest-weather")
+  }
   readonly property var nwsAlerts: alertSvc && alertSvc.nwsAlerts ? alertSvc.nwsAlerts : []
   property bool nwsExpanded: false
   readonly property string nwsPointUrl: {
@@ -68,6 +75,48 @@ Panel {
     running: root.radarExpanded && root.opened
     onRunningChanged: if (running) root.radarNonce++
     onTriggered: root.radarNonce++
+  }
+
+  // The loop GIF is downloaded to a local file first and AnimatedImage only
+  // ever sees a complete file. Pointing AnimatedImage at the remote URL
+  // crashed the whole shell (stack overflow inside Qt's QMovie) when the
+  // radar section was opened. Each download gets a new file name so a file
+  // QMovie may still be reading is never rewritten in place.
+  readonly property string radarCacheDir: {
+    var r = String(Quickshell.env("XDG_RUNTIME_DIR") || "")
+    return r !== "" ? r.replace(/\/$/, "") + "/tempest-weather" : ""
+  }
+  property string radarLocalUrl: ""
+  property bool radarFailed: false
+  onRadarLoopUrlChanged: if (radarExpanded && opened) Qt.callLater(fetchRadar)
+  function fetchRadar() {
+    if (radarLoopUrl === "" || radarCacheDir === "" || radarProc.running) return
+    radarProc.url = radarLoopUrl
+    radarProc.dest = radarCacheDir + "/radar-" + radarNonce + ".gif"
+    radarProc.running = true
+  }
+  // Fixed absolute paths, URL passed as an argument (never spliced into the
+  // script), https only, no redirects, size capped (the loop is about 1 MiB).
+  Process {
+    id: radarProc
+    property string url: ""
+    property string dest: ""
+    command: ["/usr/bin/bash", "-c",
+      'set -u; dir=$1; dest=$2; url=$3; part="$dest.part"\n'
+      + '/usr/bin/mkdir -p -m 700 "$dir" || exit 1\n'
+      + 'if ! /usr/bin/curl -fsS --proto =https --max-redirs 0 --max-time 20 --max-filesize 8388608 -o "$part" "$url"; then /usr/bin/rm -f "$part"; exit 1; fi\n'
+      + 'case "$(/usr/bin/head -c 6 "$part")" in GIF87a|GIF89a) ;; *) /usr/bin/rm -f "$part"; exit 1 ;; esac\n'
+      + 'for f in "$dir"/radar-*.gif; do [ "$f" = "$dest" ] || /usr/bin/rm -f "$f"; done\n'
+      + '/usr/bin/mv -f "$part" "$dest"',
+      "tempest-radar", root.radarCacheDir, dest, url]
+    onExited: function(exitCode) {
+      if (exitCode === 0) {
+        root.radarLocalUrl = "file://" + dest
+        root.radarFailed = false
+      } else {
+        root.radarFailed = true
+      }
+    }
   }
 
   // ---- Configuration ------------------------------------------------------
@@ -1036,6 +1085,7 @@ Panel {
             spacing: Style.space(6)
 
             Text {
+              textFormat: Text.PlainText
               text: (root.radarExpanded ? String.fromCharCode(0x25be) : String.fromCharCode(0x25b8))
                 + " radar — " + root.radarStation
               color: root.bar ? Qt.darker(root.bar.foreground, 1.3) : "gray"
@@ -1063,7 +1113,7 @@ Panel {
                 id: radarImg
                 anchors.fill: parent
                 anchors.margins: 1
-                source: root.radarExpanded ? root.radarLoopUrl : ""
+                source: root.radarExpanded ? root.radarLocalUrl : ""
                 cache: false
                 asynchronous: true
                 fillMode: Image.PreserveAspectFit
@@ -1072,8 +1122,9 @@ Panel {
               Text {
                 anchors.centerIn: parent
                 visible: radarImg.status !== Image.Ready
-                text: radarImg.status === Image.Loading ? "loading radar…"
-                  : radarImg.status === Image.Error ? "radar unavailable" : ""
+                textFormat: Text.PlainText
+                text: radarImg.status === Image.Error || (root.radarFailed && root.radarLocalUrl === "")
+                  ? "radar unavailable" : "loading radar…"
                 color: root.bar ? Qt.darker(root.bar.foreground, 1.5) : "gray"
                 font.family: root.bar ? root.bar.fontFamily : "monospace"
                 font.pixelSize: Style.font.caption
@@ -1089,6 +1140,7 @@ Panel {
               visible: root.radarExpanded
               width: parent.width
               wrapMode: Text.WordWrap
+              textFormat: Text.PlainText
               text: "NWS " + root.radarStation + " base reflectivity · tap for the full interactive radar"
               color: root.bar ? Qt.darker(root.bar.foreground, 1.7) : "gray"
               font.family: root.bar ? root.bar.fontFamily : "monospace"
